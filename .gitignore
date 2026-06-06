@@ -1,0 +1,29 @@
+# State & secrets
+state.json
+
+# Discovery dumps (contain your page HTML)
+discover_claude.html
+discover_chatgpt.html
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# macOS
+.DS_Store
+*.DS_Store
+
+# Logs
+*.log
+/tmp/
+
+# Uploads / temp exports
+*.zip
+conversations_upload.json

@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI History Sync → Obsidian</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0d0d0f; font-family: 'Inter', system-ui, sans-serif; }
+  .node-dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; }
+  .drop-active { border-color: #7c3aed !important; background: rgba(124,58,237,0.08) !important; }
+  .card { background:#161618; border:1px solid #2a2a2e; border-radius:10px; }
+  .pill { padding:2px 10px; border-radius:999px; font-size:11px; font-weight:600; }
+  .progress-bar { height:3px; border-radius:2px; background:#7c3aed; transition:width 0.3s; }
+  ::-webkit-scrollbar { width:5px; } ::-webkit-scrollbar-track { background:#161618; }
+  ::-webkit-scrollbar-thumb { background:#2a2a2e; border-radius:3px; }
+  .fade-in { animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+  .domain-career-tech     { background:#1e3a5f; color:#60a5fa; }
+  .domain-career-stem     { background:#1a3a2a; color:#34d399; }
+  .domain-routine-lifestyle { background:#3b1f5e; color:#c084fc; }
+  .domain-food            { background:#3b2a0a; color:#fb923c; }
+  .domain-misc-travel     { background:#0f3040; color:#38bdf8; }
+  .domain-misc-reading    { background:#2a1f3b; color:#a78bfa; }
+  .domain-misc-entertainment { background:#3b1a2a; color:#f472b6; }
+  .domain-misc-finance    { background:#1f3b1a; color:#86efac; }
+  .domain-misc-personal   { background:#3b2020; color:#fca5a5; }
+  .domain-misc            { background:#252525; color:#9ca3af; }
+</style>
+</head>
+<body class="min-h-screen text-gray-100">
+
+<!-- Header -->
+<div class="border-b border-gray-800 px-6 py-4 flex items-center justify-between">
+  <div class="flex items-center gap-3">
+    <div class="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center text-sm">🧠</div>
+    <span class="font-semibold text-white">AI Memory Sync</span>
+    <span class="text-gray-500 text-sm">→ Obsidian</span>
+  </div>
+  <div class="flex items-center gap-5">
+    <div id="stats-bar" class="flex gap-4 text-xs text-gray-500">
+      <span>Claude: <span id="stat-claude" class="text-violet-400 font-semibold">—</span></span>
+      <span>ChatGPT: <span id="stat-chatgpt" class="text-green-400 font-semibold">—</span></span>
+      <span>Total synced: <span id="stat-total" class="text-white font-semibold">—</span></span>
+    </div>
+    <button id="stop-btn" onclick="stopServer()"
+      class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-400 border border-gray-700 hover:border-red-700 hover:text-red-400 transition-colors">
+      ⏹ Stop Server
+    </button>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto px-6 py-8 space-y-6">
+
+  <!-- Upload Zone -->
+  <div id="drop-zone"
+    class="card border-2 border-dashed border-gray-700 rounded-xl p-12 text-center cursor-pointer transition-all"
+    onclick="document.getElementById('file-input').click()"
+    ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+    <input type="file" id="file-input" class="hidden" accept=".zip,.json" onchange="handleFile(this.files[0])">
+    <div class="text-4xl mb-3">📁</div>
+    <p class="text-white font-medium mb-1">Drop your Claude or ChatGPT export here</p>
+    <p class="text-gray-500 text-sm">Accepts <code class="text-violet-400">Archive.zip</code> (Claude) or <code class="text-green-400">conversations.json</code> (ChatGPT)</p>
+    <p class="text-gray-600 text-xs mt-3">Export from: Claude → Settings → Privacy → Export Data &nbsp;|&nbsp; ChatGPT → Settings → Export Data</p>
+  </div>
+
+  <!-- Progress -->
+  <div id="progress-wrap" class="hidden card p-4 space-y-2">
+    <div class="flex justify-between text-xs text-gray-400">
+      <span id="progress-label">Processing…</span>
+      <span id="progress-pct">0%</span>
+    </div>
+    <div class="bg-gray-800 rounded-full h-1">
+      <div id="progress-fill" class="progress-bar" style="width:0%"></div>
+    </div>
+  </div>
+
+  <!-- Summary Cards -->
+  <div id="summary" class="hidden grid grid-cols-3 gap-4 fade-in">
+    <div class="card p-5">
+      <div class="text-2xl font-bold text-white" id="sum-total">0</div>
+      <div class="text-xs text-gray-500 mt-1">Parsed conversations</div>
+    </div>
+    <div class="card p-5 border-violet-900">
+      <div class="text-2xl font-bold text-violet-400" id="sum-new">0</div>
+      <div class="text-xs text-gray-500 mt-1">New (ready to sync)</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-2xl font-bold text-yellow-500" id="sum-dupes">0</div>
+      <div class="text-xs text-gray-500 mt-1">Duplicates skipped</div>
+    </div>
+  </div>
+
+  <!-- Domain breakdown -->
+  <div id="domain-breakdown" class="hidden card p-5 fade-in">
+    <div class="text-xs text-gray-500 uppercase tracking-widest mb-4">Domain Breakdown</div>
+    <div id="domain-bars" class="space-y-2"></div>
+  </div>
+
+  <!-- Sync Controls -->
+  <div id="sync-controls" class="hidden flex items-center justify-between fade-in">
+    <div class="flex items-center gap-3">
+      <label class="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+        <input type="checkbox" id="chk-all" class="accent-violet-500" checked onchange="toggleAll(this.checked)">
+        Select all
+      </label>
+      <span id="selected-count" class="text-xs text-gray-600">All selected</span>
+    </div>
+    <button id="sync-btn"
+      onclick="syncSelected()"
+      class="bg-violet-600 hover:bg-violet-500 text-white font-semibold px-6 py-2 rounded-lg text-sm transition-colors flex items-center gap-2">
+      <span>⚡</span> Sync to Obsidian
+    </button>
+  </div>
+
+  <!-- Conversation List -->
+  <div id="conv-list" class="space-y-2 hidden fade-in"></div>
+
+  <!-- Duplicates section -->
+  <div id="dupe-section" class="hidden fade-in">
+    <div class="text-xs text-gray-600 uppercase tracking-widest mb-3 mt-6">Already Synced (duplicates skipped)</div>
+    <div id="dupe-list" class="space-y-1"></div>
+  </div>
+
+  <!-- Sync Result -->
+  <div id="sync-result" class="hidden card p-6 border-green-900 fade-in">
+    <div class="text-green-400 font-semibold text-lg mb-2">✓ Synced to Obsidian</div>
+    <div id="sync-result-body" class="text-sm text-gray-400 space-y-1"></div>
+  </div>
+
+</div>
+
+<script>
+let allConversations = [];
+let selected = new Set();
+
+// ── Stats ──────────────────────────────────────────────────────────────────
+async function loadStats() {
+  const r = await fetch('/api/stats');
+  const d = await r.json();
+  document.getElementById('stat-claude').textContent = d.synced_claude;
+  document.getElementById('stat-chatgpt').textContent = d.synced_chatgpt;
+  document.getElementById('stat-total').textContent = d.total_synced;
+}
+loadStats();
+
+// ── Drag & Drop ───────────────────────────────────────────────────────────
+function onDragOver(e) { e.preventDefault(); document.getElementById('drop-zone').classList.add('drop-active'); }
+function onDragLeave(e) { document.getElementById('drop-zone').classList.remove('drop-active'); }
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drop-active');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+}
+
+// ── Upload & Process ──────────────────────────────────────────────────────
+async function handleFile(file) {
+  if (!file) return;
+  setProgress(true, 'Parsing ' + file.name + '…', 20);
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  let data;
+  try {
+    setProgress(true, 'Classifying conversations…', 60);
+    const resp = await fetch('/api/upload', { method: 'POST', body: fd });
+    if (!resp.ok) {
+      const err = await resp.json();
+      alert('Error: ' + (err.detail || 'Upload failed'));
+      setProgress(false);
+      return;
+    }
+    data = await resp.json();
+  } catch (e) {
+    alert('Upload failed: ' + e.message);
+    setProgress(false);
+    return;
+  }
+
+  setProgress(true, 'Done!', 100);
+  setTimeout(() => setProgress(false), 600);
+
+  allConversations = data.conversations;
+  selected = new Set(allConversations.map(c => c.id));
+  renderSummary(data);
+  renderDomainBreakdown(data.conversations);
+  renderConversations(data.conversations);
+  renderDuplicates(data.duplicate_list);
+}
+
+function setProgress(show, label = '', pct = 0) {
+  const wrap = document.getElementById('progress-wrap');
+  wrap.classList.toggle('hidden', !show);
+  if (show) {
+    document.getElementById('progress-label').textContent = label;
+    document.getElementById('progress-pct').textContent = pct + '%';
+    document.getElementById('progress-fill').style.width = pct + '%';
+  }
+}
+
+// ── Summary ───────────────────────────────────────────────────────────────
+function renderSummary(data) {
+  document.getElementById('sum-total').textContent = data.total_parsed;
+  document.getElementById('sum-new').textContent = data.new;
+  document.getElementById('sum-dupes').textContent = data.duplicates;
+  document.getElementById('summary').classList.remove('hidden');
+  document.getElementById('sync-controls').classList.remove('hidden');
+}
+
+// ── Domain Breakdown ──────────────────────────────────────────────────────
+function renderDomainBreakdown(convs) {
+  const counts = {};
+  convs.forEach(c => { counts[c.domain] = (counts[c.domain] || 0) + 1; });
+  const max = Math.max(...Object.values(counts));
+  const sorted = Object.entries(counts).sort((a,b) => b[1]-a[1]);
+
+  const el = document.getElementById('domain-bars');
+  el.innerHTML = sorted.map(([domain, count]) => `
+    <div class="flex items-center gap-3">
+      <div class="w-36 text-right text-xs text-gray-400 truncate">${domainLabel(domain)}</div>
+      <div class="flex-1 bg-gray-800 rounded h-1.5">
+        <div class="h-1.5 rounded ${domainBg(domain)}" style="width:${(count/max*100).toFixed(0)}%"></div>
+      </div>
+      <div class="text-xs text-gray-500 w-6 text-right">${count}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('domain-breakdown').classList.remove('hidden');
+}
+
+// ── Conversation List ─────────────────────────────────────────────────────
+function renderConversations(convs) {
+  const el = document.getElementById('conv-list');
+  if (!convs.length) { el.classList.add('hidden'); return; }
+
+  el.innerHTML = convs.map(c => `
+    <label class="card flex items-start gap-3 p-3 cursor-pointer hover:border-gray-600 transition-colors">
+      <input type="checkbox" class="conv-check mt-0.5 accent-violet-500" data-id="${c.id}" checked onchange="onCheck()">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-sm font-medium text-white truncate">${esc(c.title)}</span>
+          <span class="pill ${domainClass(c.domain)}">${domainLabel(c.domain)}</span>
+          <span class="text-xs text-gray-600">${c.platform}</span>
+        </div>
+        <div class="text-xs text-gray-500 mt-0.5 truncate">${esc(c.preview)}</div>
+      </div>
+      <div class="text-xs text-gray-600 whitespace-nowrap">${fmtDate(c.created_at)} · ${c.msg_count} msgs</div>
+    </label>
+  `).join('');
+
+  el.classList.remove('hidden');
+  updateSelectedCount();
+}
+
+function renderDuplicates(dupes) {
+  if (!dupes.length) return;
+  const el = document.getElementById('dupe-list');
+  el.innerHTML = dupes.map(d => `
+    <div class="flex items-center gap-2 px-3 py-1.5 text-xs text-gray-600">
+      <span class="text-yellow-700">⚠</span>
+      <span class="truncate">${esc(d.title)}</span>
+      <span class="text-gray-700">${d.platform} · ${fmtDate(d.created_at)}</span>
+    </div>
+  `).join('');
+  document.getElementById('dupe-section').classList.remove('hidden');
+}
+
+// ── Selection ─────────────────────────────────────────────────────────────
+function onCheck() {
+  selected = new Set(
+    [...document.querySelectorAll('.conv-check:checked')].map(el => el.dataset.id)
+  );
+  updateSelectedCount();
+  document.getElementById('chk-all').checked = selected.size === allConversations.length;
+}
+
+function toggleAll(checked) {
+  document.querySelectorAll('.conv-check').forEach(el => { el.checked = checked; });
+  selected = checked ? new Set(allConversations.map(c => c.id)) : new Set();
+  updateSelectedCount();
+}
+
+function updateSelectedCount() {
+  const n = selected.size;
+  const total = allConversations.length;
+  document.getElementById('selected-count').textContent =
+    n === total ? 'All selected' : `${n} / ${total} selected`;
+}
+
+// ── Sync ──────────────────────────────────────────────────────────────────
+async function syncSelected() {
+  if (!selected.size) { alert('Nothing selected.'); return; }
+
+  const btn = document.getElementById('sync-btn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Syncing…';
+  setProgress(true, 'Writing to Obsidian…', 50);
+
+  try {
+    const resp = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [...selected] }),
+    });
+    const data = await resp.json();
+    setProgress(true, 'Done!', 100);
+    setTimeout(() => setProgress(false), 500);
+
+    const resultEl = document.getElementById('sync-result');
+    const bodyEl = document.getElementById('sync-result-body');
+    bodyEl.innerHTML = `
+      <div class="text-white font-medium">${data.synced} conversations written to Obsidian</div>
+      ${data.errors.length ? `<div class="text-red-400 mt-2">${data.errors.length} errors</div>` : ''}
+      <div class="mt-3 space-y-0.5 max-h-48 overflow-y-auto">
+        ${data.written.slice(0,10).map(w => `<div class="text-gray-500 truncate">📝 ${w.title}</div>`).join('')}
+        ${data.written.length > 10 ? `<div class="text-gray-600">…and ${data.written.length - 10} more</div>` : ''}
+      </div>
+    `;
+    resultEl.classList.remove('hidden');
+    loadStats();
+  } catch(e) {
+    alert('Sync failed: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<span>⚡</span> Sync to Obsidian';
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+const DOMAIN_LABELS = {
+  'career-tech': 'Career · Tech',
+  'career-stem': 'Career · STEM',
+  'routine-lifestyle': 'Routine · Lifestyle',
+  'food': 'Food',
+  'misc-travel': 'Misc · Travel',
+  'misc-reading': 'Misc · Reading',
+  'misc-entertainment': 'Misc · Entertainment',
+  'misc-finance': 'Misc · Finance',
+  'misc-personal': 'Misc · Personal',
+  'misc': 'Misc',
+};
+function domainLabel(d) { return DOMAIN_LABELS[d] || d; }
+function domainClass(d) { return 'domain-' + d; }
+function domainBg(d) {
+  const map = {
+    'career-tech':'bg-blue-700','career-stem':'bg-emerald-700',
+    'routine-lifestyle':'bg-purple-700','food':'bg-orange-700',
+    'misc-travel':'bg-sky-700','misc-reading':'bg-violet-700',
+    'misc-entertainment':'bg-pink-700','misc-finance':'bg-green-700',
+    'misc-personal':'bg-red-800','misc':'bg-gray-700'
+  };
+  return map[d] || 'bg-gray-700';
+}
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+async function stopServer() {
+  const btn = document.getElementById('stop-btn');
+  if (!confirm('Stop the server? The app will close.')) return;
+  btn.disabled = true;
+  btn.textContent = '⏳ Stopping…';
+  try {
+    await fetch('/api/shutdown', { method: 'POST' });
+  } catch {}
+  btn.textContent = '✓ Stopped';
+  document.body.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;gap:12px;color:#6b7280;font-family:system-ui">
+      <div style="font-size:32px">⏹</div>
+      <div style="color:#e5e7eb;font-size:16px;font-weight:600">Server stopped</div>
+      <div style="font-size:13px">Launch <b style="color:#a78bfa">AI History Sync</b> from Spotlight to restart</div>
+    </div>`;
+}
+
+function fmtDate(iso) {
+  if (!iso) return '';
+  try { return new Date(iso).toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'2-digit'}); }
+  catch { return iso.slice(0,10); }
+}
+</script>
+</body>
+</html>
